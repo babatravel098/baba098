@@ -50,7 +50,17 @@ module.exports = async function metaWebhook(req, res) {
     if (result?.ok !== true) {
       const reason = String(result?.error || '');
       const safeReason = /^(Unauthorized|Meta channel is not configured\.|Meta request failed(?: \(code \d+\))?\.|Unrecognized enquiry action\.)$/.test(reason);
-      console.error('Apps Script rejected webhook:', safeReason ? reason : 'unclassified error');
+      const categories = [
+        [/UrlFetchApp|script.external_request/i, 'external request permission or service failure'],
+        [/permission|authorization/i, 'Apps Script authorization required'],
+        [/spreadsheet|sheet|range/i, 'spreadsheet access or write failure'],
+        [/lock/i, 'spreadsheet lock failure'],
+        [/JSON|Unexpected token/i, 'invalid JSON from storage or Meta'],
+        [/not defined|is not a function/i, 'script function or identifier missing'],
+        [/Unknown action|Tour storage request failed/i, 'Apps Script routing or storage failure']
+      ];
+      const category = categories.find(([pattern]) => pattern.test(reason));
+      console.error('Apps Script rejected webhook:', safeReason ? reason : category?.[1] || 'unclassified error');
       return res.status(502).end();
     }
     return res.status(200).send('EVENT_RECEIVED');
