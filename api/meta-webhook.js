@@ -42,9 +42,20 @@ module.exports = async function metaWebhook(req, res) {
       body: JSON.stringify({action:'socialWebhook', secret:TOUR_API_SECRET, event}),
       signal: AbortSignal.timeout(12000)
     });
-    if (!response.ok || (await response.json())?.ok !== true) return res.status(502).end();
+    if (!response.ok) {
+      console.error('Apps Script returned HTTP', response.status);
+      return res.status(502).end();
+    }
+    const result = await response.json();
+    if (result?.ok !== true) {
+      const reason = String(result?.error || '');
+      const safeReason = /^(Unauthorized|Meta channel is not configured\.|Meta request failed(?: \(code \d+\))?\.|Unrecognized enquiry action\.)$/.test(reason);
+      console.error('Apps Script rejected webhook:', safeReason ? reason : 'unclassified error');
+      return res.status(502).end();
+    }
     return res.status(200).send('EVENT_RECEIVED');
-  } catch {
+  } catch (error) {
+    console.error('Webhook processing failed:', error instanceof SyntaxError ? 'invalid JSON' : error?.name === 'TimeoutError' ? 'timeout' : 'request error');
     return res.status(502).end();
   }
 };
