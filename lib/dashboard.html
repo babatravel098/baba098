@@ -141,7 +141,7 @@ body.font-sans{font-family:"Instrument Sans",system-ui,sans-serif;background:var
             </div>
         </header>
 
-        <div class="crm-layout"><nav class="crm-nav" aria-label="CRM navigation"><h2>Workspace</h2><button type="button" onclick="openSocialInbox()" class="rounded-lg border px-4 py-2 text-sm font-semibold"><i class="fa-solid fa-inbox" aria-hidden="true"></i> All Enquiries</button><button type="button" onclick="openOfficeHub()" class="rounded-lg border bg-white px-4 py-2 text-sm font-semibold"><i class="fa-solid fa-building" aria-hidden="true"></i> Office Operations</button><button type="button" onclick="openBookingReport()" class="rounded-lg border bg-white px-4 py-2 text-sm font-semibold"><i class="fa-solid fa-chart-column" aria-hidden="true"></i> Booking Reports</button><button type="button" onclick="openQuotes()" class="rounded-lg border bg-white px-4 py-2 text-sm font-semibold"><i class="fa-solid fa-route" aria-hidden="true"></i> Quotations / Itinerary</button>
+        <div class="crm-layout"><nav class="crm-nav" aria-label="CRM navigation"><h2>Workspace</h2><button type="button" onclick="openSocialInbox()" class="rounded-lg border px-4 py-2 text-sm font-semibold"><i class="fa-solid fa-inbox" aria-hidden="true"></i> All Enquiries</button><button type="button" id="gbpOpen" class="rounded-lg border px-4 py-2 text-sm font-semibold">Google Reviews</button><button type="button" onclick="openOfficeHub()" class="rounded-lg border bg-white px-4 py-2 text-sm font-semibold"><i class="fa-solid fa-building" aria-hidden="true"></i> Office Operations</button><button type="button" onclick="openBookingReport()" class="rounded-lg border bg-white px-4 py-2 text-sm font-semibold"><i class="fa-solid fa-chart-column" aria-hidden="true"></i> Booking Reports</button><button type="button" onclick="openQuotes()" class="rounded-lg border bg-white px-4 py-2 text-sm font-semibold"><i class="fa-solid fa-route" aria-hidden="true"></i> Quotations / Itinerary</button>
 <button type="button" onclick="openCustomers()" class="rounded-lg border bg-white px-4 py-2 text-sm font-semibold"><i class="fa-solid fa-users" aria-hidden="true"></i> Customers / History</button></nav><main class="crm-workspace space-y-5"><section id="upcomingPickups" role="status" aria-live="polite" hidden class="rounded-xl border border-teal-200 bg-teal-50 p-4"><h2 class="font-bold text-teal-900">Pickups in the next 7 days</h2><ul id="upcomingPickupList" class="mt-2 grid gap-2 text-sm"></ul></section><h1 class="crm-title">Travel Operations</h1>
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3" aria-label="Daily operations">
                 <button type="button" onclick="openOperations('pickups')" class="bg-white border rounded-xl p-4 text-left hover:border-blue-500"><span class="block text-sm text-slate-600">Today's pickups</span><strong id="opsPickups" class="text-2xl text-blue-900">—</strong></button>
@@ -8589,5 +8589,53 @@ socialById('socialReplyForm').onsubmit = async e => {
 };
 </script>
 
+<dialog id="gbpPanel" style="margin:auto;width:min(640px,94vw);max-height:85vh;padding:20px;border-radius:16px;color:#123044">
+<header style="display:flex;justify-content:space-between"><strong>Google reviews · Gorakhpur</strong><button type="button" onclick="this.closest('dialog').close()">Close ×</button></header>
+<p>Railway Station Road · Private CRM view</p>
+<p id="gbpNotice" role="status"></p>
+<button type="button" id="gbpConnect" hidden>Connect Google Business Profile</button>
+<button type="button" id="gbpRefresh">Refresh</button>
+<button type="button" id="gbpDisconnect" hidden>Disconnect</button>
+<a href="https://www.google.com/maps?cid=17505352600931868772" target="_blank" rel="noopener noreferrer">View on Google Maps ↗</a>
+<div id="gbpList"></div></dialog>
+<style>#gbpPanel button{background:#065e55;color:white;padding:8px 12px;border-radius:8px;margin:6px 4px}#gbpPanel button[hidden]{display:none}#gbpPanel article{border-top:1px solid #ddd;padding:14px 0;white-space:pre-wrap;overflow-wrap:anywhere}#gbpPanel::backdrop{background:#10263699}</style>
+<script>
+(()=>{
+ const by=id=>document.getElementById('gbp'+id)
+ const panel=by('Panel'), notice=by('Notice'), list=by('List')
+ let busy=false,timer
+ async function load(op='list',code){
+ if(busy)return
+ busy=true;notice.textContent='Checking Google…'
+ try{
+ const response=await fetch('/api/dashboard?action=gbp-reviews',{method:'POST',headers:{'Content-Type':'application/json','X-CRM-Reviews':'1'},body:JSON.stringify({op,code}),cache:'no-store'})
+ const data=await response.json()
+ list.replaceChildren()
+ by('Connect').hidden=!data.connect
+ by('Disconnect').hidden=!data.reviews
+ clearInterval(timer)
+ if(data.error){notice.textContent=data.error;return}
+ if(data.connect){notice.textContent='Google requests Business Profile management access. This CRM only reads your reviews. Disconnect removes the encrypted authorization from this CRM.';return}
+ notice.textContent=(data.average||'—')+' / 5 · '+(data.count||0)+' reviews · Latest updates · '+new Date().toLocaleTimeString()
+ if(!panel.open)return
+ for(const r of data.reviews){
+ const article=document.createElement('article'),name=document.createElement('strong')
+ name.textContent=r.author+' · '+r.rating+' · '+new Date(r.date).toLocaleDateString()
+ article.append(name,document.createTextNode('\n'+r.text));list.append(article)
+ }
+ timer=setInterval(()=>{if(panel.open&&!document.hidden)load()},300000)
+ }catch{notice.textContent='Could not load Google reviews. Try refreshing.'}
+ finally{busy=false}
+ }
+ by('Connect').onclick=()=>{
+ if(!window.google?.accounts?.oauth2){notice.textContent='Google sign-in unavailable. Reload the CRM.';return}
+ window.google.accounts.oauth2.initCodeClient({client_id:'679114631889-9r6mtbtm8el7t87s4e3m1aii2g0nj7gk.apps.googleusercontent.com',scope:'openid email https://www.googleapis.com/auth/business.manage',include_granted_scopes:false,ux_mode:'popup',select_account:true,callback:r=>{if(r.code)load('connect',r.code);else notice.textContent='Permission not granted.'}}).requestCode()
+ }
+ by('Open').onclick=()=>{panel.showModal();load()}
+ by('Refresh').onclick=()=>load()
+ by('Disconnect').onclick=()=>{if(confirm('Remove the saved Google Reviews connection?'))load('disconnect')}
+ panel.onclose=()=>{clearInterval(timer);list.replaceChildren()}
+})()
+</script>
 </body>
 </html>

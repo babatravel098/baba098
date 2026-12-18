@@ -497,8 +497,9 @@ module.exports = async (req, res) => {
   const tourAction = req.method === 'GET' ? readActions.get(data) : writeActions.get(action);
   const wantsUpdate = req.method === 'POST' && action === 'update-booking';
   const wantsGstLookup = req.method === 'POST' && action === 'lookup-gstin';
+  const gbp=req.method==='POST' && action==='gbp-reviews';
   const isLogin = req.method === 'POST' && !action;
-  if (req.method === 'POST' && !isLogin && !wantsDelete && !wantsUpdate && !wantsGstLookup && !wantsLogoutAll && !tourAction) return sendJson(res, 400, {error: 'Unknown action.'});
+  if (req.method === 'POST' && !isLogin && !gbp && !wantsDelete && !wantsUpdate && !wantsGstLookup && !wantsLogoutAll && !tourAction) return sendJson(res, 400, {error: 'Unknown action.'});
   const credential = isLogin ? req.body?.credential
     : /(?:^|;\s*)baba_google=([^;]+)/.exec(req.headers.cookie || '')?.[1];
 
@@ -514,7 +515,7 @@ module.exports = async (req, res) => {
       setDailyCookie(res);
     }
   } catch {
-    if (wantsBookings || wantsSessionStatus || wantsLogoutAll || wantsDelete || wantsUpdate || wantsGstLookup || tourAction) return sendJson(res, 401, {error: 'Please sign in again. Your unsaved form is still open.'});
+    if (gbp || wantsBookings || wantsSessionStatus || wantsLogoutAll || wantsDelete || wantsUpdate || wantsGstLookup || tourAction) return sendJson(res, 401, {error: 'Please sign in again. Your unsaved form is still open.'});
     return res.redirect(303, '/?login=denied');
   }
   if (isLogin) return res.redirect(303, '/api/dashboard');
@@ -540,6 +541,7 @@ module.exports = async (req, res) => {
       return sendJson(res,503,{error:'Could not sign out all devices. Please retry.'});
     }
   }
+  if(gbp)return require('../lib/gbp').reviews(req,res,{clientId,allowedEmail,sheetId,sessionKey,sendJson});
   if(wantsSessionStatus)return sendJson(res,200,{ok:true});
   if (wantsGstLookup) return lookupGstin(req,res);
   if (wantsUpdate) return updateBooking(req, res);
