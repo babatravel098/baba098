@@ -8450,15 +8450,82 @@ async function reloadSocialInbox() {
     socialNotice('');
   } catch(error) { if (revision === socialUi.inboxRequest) socialNotice(error.message); }
 }
+// Preserve test records in storage for audit. Never remove customer rows.
+const archivedNames = new Set(['website test taxi','website test nepal','test homepage taxi 11 dec','test homepage nepal 11 dec','test website homepage callback','test website flight service','test website 52-seater bus','test callback 16 dec','test taxi planner - do not call','test nepal planner - do not call','website test']);
+const isDemoLead = l=>archivedNames.has(String(l.name||'').trim().toLowerCase());
+const leadReads = new Set();
+const readKey = l=>'babaRead27:'+l.id;
+function wasRead(l){
+  if(leadReads.has(l.id)||['Contacted','Quote Sent','Booked','Closed'].includes(l.stage))return true;
+  try{return localStorage.getItem(readKey(l))==='1'}catch{return false}
+}
+function markLeadRead(l){
+  leadReads.add(l.id);
+  try{localStorage.setItem(readKey(l),'1')}catch{}
+  updateLeadBanner(socialUi.leads);
+}
+const leadBanner=document.createElement('button');
+leadBanner.type='button';
+leadBanner.style.cssText='position:fixed;top:14px;right:12px;max-width:92vw;z-index:9999;background:#a3172d;color:white;padding:14px 18px;border-radius:14px;box-shadow:0 5px 20px #0003;font-weight:bold';
+leadBanner.hidden=true;
+leadBanner.onclick=()=>{
+  socialById('socialSearch').value='';
+  socialById('socialChannel').value='';
+  openSocialInbox('unread');
+};
+leadBanner.style.top='auto';
+leadBanner.style.bottom='18px';
+document.body.append(leadBanner);
+socialById('socialFilter').add(new Option('Unread','unread'));
+socialById('socialFilter').add(new Option('Test archive','tests'));
+function updateLeadBanner(rows){
+  const count=rows.filter(l=>!isDemoLead(l)&&!wasRead(l)).length;
+  leadBanner.hidden=!count;
+  leadBanner.textContent='● '+count+' unread '+(count===1?'enquiry':'enquiries')+' · View now';
+}
+let checkingLeads=false;
+let previousLeadIds;
+async function watchLeads(){
+  if(document.hidden||checkingLeads)return;
+  checkingLeads=true;
+  try{
+    const data=await socialRequest('data=social-inbox');
+    const all=new Map(socialLegacy().map(l=>[l.id,l]));
+    data.leads.forEach(l=>all.set(l.id,{...all.get(l.id),...l}));
+    const incoming=[...all.values()].filter(l=>!isDemoLead(l)&&!wasRead(l)&&previousLeadIds&&!previousLeadIds.has(l.id));
+    previousLeadIds=new Set(all.keys());
+    updateLeadBanner([...all.values()]);
+    if(incoming.length&&!document.querySelector('dialog[open]')){
+      const popup=document.createElement('dialog');
+      popup.style.cssText='margin:auto;padding:24px;border:0;border-radius:18px;max-width:90vw;box-shadow:0 15px 60px #0004';
+      const title=document.createElement('h2');
+      title.textContent=incoming.length+' new '+(incoming.length===1?'enquiry':'enquiries');
+      popup.append(title);
+      for(const action of ['View unread','Later']){
+        const b=document.createElement('button'); b.type='button'; b.textContent=action;
+        b.style.cssText='padding:12px;margin:12px 8px 0 0;border-radius:8px;background:#0e5262;color:white';
+        b.onclick=()=>{popup.close();if(action==='View unread')leadBanner.click()};
+        popup.append(b);
+      }
+      popup.onclose=()=>popup.remove();
+      document.body.append(popup);popup.showModal();
+    }
+    if(socialById('crmSocial').open&&data.leads.some(l=>!socialUi.leads.some(old=>old.id===l.id)))await reloadSocialInbox();
+  }catch(e){console.warn('Enquiry refresh unavailable')}finally{checkingLeads=false}
+}
+setTimeout(watchLeads,4500);
+setInterval(watchLeads,60000);
+document.addEventListener('visibilitychange',watchLeads);
 function socialRenderList() {
   const filter = socialById('socialFilter').value;
   const search = socialById('socialSearch').value.toLowerCase().trim();
   const channel = socialById('socialChannel').value;
   const list = socialById('socialList');
-  const available = socialUi.leads.filter(l=>!channel||l.channel===channel);
+  const available = socialUi.leads.filter(l=>isDemoLead(l)===(filter==='tests')&&(!channel||l.channel===channel));
+  updateLeadBanner(socialUi.leads);
   const due = l=>!!l.due && l.due<=Date.now() && !socialTerminal(l);
   const upcoming = l=>l.due>Date.now() && !socialTerminal(l);
-  const matching = available.filter(l=>(filter==='all'||(filter==='due'?due(l):filter==='upcoming'?upcoming(l):filter===l.stage)) &&
+  const matching = available.filter(l=>(filter==='all'||filter==='tests'||(filter==='unread'?!wasRead(l):filter==='due'?due(l):filter==='upcoming'?upcoming(l):filter===l.stage)) &&
     [l.name,l.phone,l.channel,l.campaign,l.ad,l.lastMessage].join(' ').toLowerCase().includes(search));
   if (filter==='due'||filter==='upcoming') matching.sort((a,b)=>a.due-b.due);
   socialById('socialSummary').textContent = available.length+' enquiries · '+available.filter(due).length+' due · '+available.filter(l=>l.stage==='Booked').length+' booked';
@@ -8482,7 +8549,11 @@ function socialRenderList() {
   for (const lead of matching) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = lead.name || lead.phone || lead.channel+' enquiry';
+    const read=wasRead(lead);
+    button.style.backgroundColor=read?'#e4f7ed':'#fff1f2';
+    button.style.color=read?'#075537':'#991b1b';
+    button.style.borderLeft=read?'5px solid #15803d':'5px solid #dc2626';
+    button.textContent = (read?'✓ Read · ':'● Unread · ')+(lead.name || lead.phone || lead.channel+' enquiry');
     button.setAttribute('aria-pressed',String(socialUi.selected?.id===lead.id));
     const meta = document.createElement('small');
     meta.textContent = [lead.channel,lead.stage,due(lead)?'Due':lead.due?socialDate(lead.due).replace('T',' '):''].filter(Boolean).join(' · ');
@@ -8493,6 +8564,7 @@ function socialRenderList() {
   if (!matching.length) list.textContent = 'No matching enquiries.';
 }
 async function selectSocialLead(lead) {
+  markLeadRead(lead);
   socialUi.selected = lead;
   const revision = ++socialUi.request;
   socialRenderList();
