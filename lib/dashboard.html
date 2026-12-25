@@ -8637,6 +8637,53 @@ async function socialSaveForm(done=false) {
 for (const id of ['socialSearch','socialFilter','socialChannel']) socialById(id).oninput = socialRenderList;
 socialById('socialRefresh').onclick = reloadSocialInbox;
 socialById('socialNew').onclick = () => selectSocialLead({id:'manual:'+crypto.randomUUID(),channel:'Manual',stage:'New'});
+{
+ const launch=document.createElement('button');
+ launch.type='button';
+ launch.textContent='+ Quick Lead';
+ launch.style.cssText='background:#075c53;color:white;border-radius:10px;padding:12px;font-weight:bold';
+ document.getElementById('gbpOpen').before(launch);
+ const box=document.createElement('dialog');
+ box.style.cssText='margin:auto;width:min(94vw,420px);border:0;border-radius:18px;padding:22px;color:#12344a;box-shadow:0 12px 55px #0004';
+ box.innerHTML=`<form style="display:grid;gap:12px">
+ <div style="display:flex;justify-content:space-between"><strong>Quick Lead</strong><button type="button" id="quickClose">Close</button></div>
+ <label>Enquiry source<select required name="origin"><option>Google Call</option><option>WhatsApp</option><option>Google WhatsApp</option><option>Missed Call</option></select></label>
+ <label>Phone number<input required type="tel" name="mobile" placeholder="Paste number here" maxlength="24" autocomplete="off"></label>
+ <label>Customer name (optional)<input name="person" maxlength="65"></label>
+ <label>Route or dates (optional)<input name="route" maxlength="150" placeholder="e.g. Gorakhpur to Pokhara, 4 guests"></label>
+ <button type="submit" style="background:#075c53;color:white;border-radius:10px;padding:12px">Save lead</button>
+ <output aria-live="polite"></output>
+ <small>Share a callback form with an interested customer</small>
+ <div style="display:flex;gap:14px"><button type="button" data-page="/nepal-tour.html#enquiry">Copy Nepal link</button><button type="button" data-page="/#callback">Copy enquiry link</button></div>
+ </form>`;
+ document.body.append(box);
+ box.querySelectorAll('input,select').forEach(e=>e.style.cssText='display:block;border:1px solid #a6bdc8;width:100%;padding:9px;border-radius:8px;font-size:16px');
+ const form=box.querySelector('form'),msg=form.querySelector('output'),send=form.querySelector('[type=submit]');
+ const field=k=>form.elements.namedItem(k).value.trim();
+ let attempt='',id='';
+ launch.onclick=()=>{msg.textContent='';box.showModal()};
+ box.querySelector('#quickClose').onclick=()=>box.close();
+ box.querySelectorAll('[data-page]').forEach(b=>b.onclick=async()=>{
+   const url='https://babatourandtravel.com'+b.dataset.page;
+   try{await navigator.clipboard.writeText(url);msg.textContent='Copied: '+url}catch{msg.textContent=url}
+ });
+ form.onsubmit=async e=>{
+   e.preventDefault(); if(send.disabled)return;
+   const phone=field('mobile').replace(/[ ()-]/g,'');
+   if(!/^\+?\d{7,15}$/.test(phone)){msg.textContent='Check the phone number.';return}
+   const source=field('origin'),name=field('person').replace(/^[=+@-]+/,'').trim()||source+' '+phone.slice(-4);
+   const note=source+' | '+(field('route')||'Callback requested');
+   const values=JSON.stringify([phone,name,note]);
+   if(attempt!==values){attempt=values;id='manual:'+crypto.randomUUID()}
+   send.disabled=true;msg.textContent='Saving…';
+   try{
+     await socialRequest('action=social-save-lead',{lead:{id,name,phone,stage:'New',due:0,note,lastMessage:note}});
+     form.reset();attempt='';msg.textContent='Saved in All Enquiries. Alert check runs every minute.';
+     watchLeads();
+   }catch{msg.textContent='Save not confirmed. Check All Enquiries before retrying.'}
+   finally{send.disabled=false}
+ };
+}
 socialById('socialLeadForm').onsubmit = e => {e.preventDefault();void socialSaveForm();};
 socialById('socialDone').onclick = () => socialSaveForm(true);
 socialById('socialReschedule').onclick = () => socialById('socialDue').focus();
